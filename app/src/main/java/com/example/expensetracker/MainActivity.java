@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.ArrayAdapter;
@@ -19,6 +20,8 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
@@ -28,6 +31,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.snackbar.Snackbar;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -52,6 +56,7 @@ public class MainActivity extends AppCompatActivity {
     private int activeTab = 0; // 0 = Transactions, 1 = Udhaar, 2 = Deleted / Recycle Bin
     private boolean deletedShowingUdhaar = false;
     private int periodMode = 0; // 0 = Today (Daily), 1 = This Month, 2 = All Time
+    private boolean isUnlocked = false;
 
     private final String[] categoriesUrdu = {
             "گیس فروخت (Sale)",
@@ -68,11 +73,45 @@ public class MainActivity extends AppCompatActivity {
             "Other"
     };
 
+    private final ActivityResultLauncher<String> createBackupLauncher =
+            registerForActivityResult(new ActivityResultContracts.CreateDocument("application/json"), uri -> {
+                if (uri == null) return;
+                String json = db.exportBackupJson();
+                boolean ok = OfflineReportHelper.writeTextToUri(this, uri, json);
+                if (ok) {
+                    db.setMeta("last_backup_at", DBHelper.getCurrentDateTime());
+                    db.logAudit("EXPORT_BACKUP", "DATABASE", 0, "Exported offline JSON backup");
+                    Toast.makeText(this, isUrdu ? "بیک اپ محفوظ ہو گیا" : "Backup saved", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, isUrdu ? "بیک اپ ناکام رہا" : "Backup failed", Toast.LENGTH_SHORT).show();
+                }
+            });
+
+    private final ActivityResultLauncher<String[]> restoreBackupLauncher =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null) return;
+                String json = OfflineReportHelper.readTextFromUri(this, uri);
+                if (json == null || json.trim().isEmpty()) {
+                    Toast.makeText(this, isUrdu ? "فائل خالی یا ناقابلِ پڑتال ہے" : "Invalid backup file", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                File safety = OfflineReportHelper.createSafetyBackup(this, db);
+                boolean ok = db.importBackupJson(json);
+                if (ok) {
+                    loadData();
+                    String msg = isUrdu
+                            ? (safety != null ? "ڈیٹا بحال ہو گیا (سیفٹی بیک اپ محفوظ)" : "ڈیٹا بحال ہو گیا")
+                            : (safety != null ? "Restored (safety backup saved)" : "Restored");
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, isUrdu ? "بحالی ناکام رہی" : "Restore failed", Toast.LENGTH_SHORT).show();
+                }
+            });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 
-        // Saved Light/Dark theme apply karein (super.onCreate & setContentView se pehle)
         int savedMode = prefs.getInt(KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         AppCompatDelegate.setDefaultNightMode(savedMode);
 
@@ -99,20 +138,18 @@ public class MainActivity extends AppCompatActivity {
         btnPeriodFilter = findViewById(R.id.btnPeriodFilter);
         btnTabTrans = findViewById(R.id.btnTabTrans);
         btnTabUdhaar = findViewById(R.id.btnTabUdhaar);
-        btnTabDeleted = findViewById(R.id.btnTabDeleted); // Optional in XML (safe null check below)
+        btnTabDeleted = findViewById(R.id.btnTabDeleted);
         fabAdd = findViewById(R.id.fabAdd);
         recyclerView = findViewById(R.id.recyclerViewMain);
 
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
 
-        // Language Toggle
         btnLangToggle.setOnClickListener(v -> {
             isUrdu = !isUrdu;
             applyLanguage();
             loadData();
         });
 
-        // Light / Dark Theme Toggle
         if (btnThemeToggle != null) {
             btnThemeToggle.setOnClickListener(v -> {
                 int current = AppCompatDelegate.getDefaultNightMode();
@@ -126,14 +163,12 @@ public class MainActivity extends AppCompatActivity {
             });
         }
 
-        // Period Filter (Today -> Monthly -> All)
         btnPeriodFilter.setOnClickListener(v -> {
             periodMode = (periodMode + 1) % 3;
             applyLanguage();
             loadData();
         });
 
-        // Tabs
         btnTabTrans.setOnClickListener(v -> {
             activeTab = 0;
             updateTabStyles();
@@ -159,7 +194,16 @@ public class MainActivity extends AppCompatActivity {
             });
         }
 
-        // Floating + Button
+        // Offline Tools Menu: tap or long-press version text (no XML changes required)
+        if (tvVersion != null) {
+            View.OnClickListener toolsClick = v -> showOfflineToolsDialog();
+            tvVersion.setOnClickListener(toolsClick);
+            tvVersion.setOnLongClickListener(v -> {
+                showOfflineToolsDialog();
+                return true;
+            });
+        }
+
         fabAdd.setOnClickListener(v -> {
             if (activeTab == 1) {
                 showUdhaarDialog(null);
@@ -171,6 +215,138 @@ public class MainActivity extends AppCompatActivity {
         applyLanguage();
         updateTabStyles();
         loadData();
+
+        if (!SecurityLockHelper.isLockEnabled(this)) {
+            isUnlocked = true;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (SecurityLockHelper.isLockEnabled(this) && !isUnlocked) {
+            showUnlockPinDialog();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (SecurityLockHelper.isLockEnabled(this) && !isChangingConfigurations()) {
+            isUnlocked = false;
+        }
+    }
+
+    private void showUnlockPinDialog() {
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        input.setHint(isUrdu ? "4 یا زیادہ ہندسوں کا PIN" : "Enter PIN");
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(isUrdu ? "ایپ لاک (PIN)" : "App Lock")
+                .setView(input)
+                .setCancelable(false)
+                .setPositiveButton(isUrdu ? "ان لاک" : "Unlock", null)
+                .create();
+
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String pin = input.getText().toString().trim();
+            if (SecurityLockHelper.verifyPin(this, pin)) {
+                isUnlocked = true;
+                dialog.dismiss();
+            } else {
+                input.setError(isUrdu ? "غلط PIN" : "Wrong PIN");
+            }
+        }));
+        dialog.show();
+    }
+
+    private void showOfflineToolsDialog() {
+        boolean lockOn = SecurityLockHelper.isLockEnabled(this);
+        String[] options = isUrdu
+                ? new String[]{
+                "آف لائن JSON بیک اپ محفوظ کریں",
+                "بیک اپ سے ڈیٹا بحال کریں (Restore)",
+                "CSV رپورٹ ایکسپورٹ / شیئر کریں",
+                "آڈٹ لاگز دیکھیں (Audit Logs)",
+                lockOn ? "PIN لاک بند کریں" : "PIN لاک لگائیں"
+        }
+                : new String[]{
+                "Save Offline JSON Backup",
+                "Restore from Backup",
+                "Export & Share CSV",
+                "View Audit Logs",
+                lockOn ? "Disable PIN Lock" : "Set PIN Lock"
+        };
+
+        new AlertDialog.Builder(this)
+                .setTitle(isUrdu ? "آف لائن ٹولز (v1.1)" : "Offline Tools (v1.1)")
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        createBackupLauncher.launch("SmartKhata_Backup_" + OfflineReportHelper.timestampForFile() + ".json");
+                    } else if (which == 1) {
+                        restoreBackupLauncher.launch(new String[]{"application/json", "text/*", "*/*"});
+                    } else if (which == 2) {
+                        File csv = OfflineReportHelper.exportTransactionsCsv(this, db);
+                        if (csv != null) {
+                            db.logAudit("EXPORT_CSV", "TRANSACTIONS", 0, csv.getName());
+                            OfflineReportHelper.shareFile(this, csv, "text/csv");
+                        } else {
+                            Toast.makeText(this, isUrdu ? "CSV تیار نہ ہو سکی" : "CSV export failed", Toast.LENGTH_SHORT).show();
+                        }
+                    } else if (which == 3) {
+                        showAuditLogsDialog();
+                    } else if (which == 4) {
+                        if (lockOn) {
+                            SecurityLockHelper.disableLock(this);
+                            isUnlocked = true;
+                            Toast.makeText(this, isUrdu ? "PIN لاک بند ہو گیا" : "PIN lock disabled", Toast.LENGTH_SHORT).show();
+                        } else {
+                            showSetPinDialog();
+                        }
+                    }
+                })
+                .show();
+    }
+
+    private void showSetPinDialog() {
+        EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        input.setHint(isUrdu ? "کم از کم 4 ہندسے" : "At least 4 digits");
+
+        new AlertDialog.Builder(this)
+                .setTitle(isUrdu ? "نیا PIN سیٹ کریں" : "Set PIN")
+                .setView(input)
+                .setPositiveButton(isUrdu ? "محفوظ کریں" : "Save", (d, w) -> {
+                    String pin = input.getText().toString().trim();
+                    if (SecurityLockHelper.setPin(this, pin)) {
+                        isUnlocked = true;
+                        db.logAudit("SET_PIN", "SECURITY", 0, "Offline PIN lock enabled");
+                        Toast.makeText(this, isUrdu ? "PIN سیٹ ہو گیا" : "PIN set", Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(this, isUrdu ? "کم از کم 4 ہندسے لکھیں" : "Enter at least 4 digits", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(isUrdu ? "منسوخ" : "Cancel", null)
+                .show();
+    }
+
+    private void showAuditLogsDialog() {
+        ArrayList<String[]> logs = db.getAuditLogs(30);
+        if (logs.isEmpty()) {
+            Toast.makeText(this, isUrdu ? "کوئی لاگ موجود نہیں" : "No audit logs yet", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String[] row : logs) {
+            sb.append("• [").append(row[5]).append("] ")
+                    .append(row[1]).append(" — ").append(row[4]).append("\n\n");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(isUrdu ? "آڈٹ لاگز" : "Audit Logs")
+                .setMessage(sb.toString().trim())
+                .setPositiveButton(isUrdu ? "بند کریں" : "Close", null)
+                .show();
     }
 
     private void applyLanguage() {
@@ -215,7 +391,7 @@ public class MainActivity extends AppCompatActivity {
     private void updateVersionText() {
         if (tvVersion == null) return;
 
-        String versionName = "1.0";
+        String versionName = "1.1";
         try {
             PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
             if (pInfo.versionName != null && !pInfo.versionName.isEmpty()) {
@@ -226,8 +402,8 @@ public class MainActivity extends AppCompatActivity {
         }
 
         tvVersion.setText(isUrdu
-                ? "ورژن " + versionName + " • شازمہ منور"
-                : "v" + versionName + " • Crafted by Shazma Munawar");
+                ? "ورژن " + versionName + " • شازمہ منور (ٹولز)"
+                : "v" + versionName + " • Crafted by Shazma Munawar (Tools)");
     }
 
     private void updateThemeButtonText() {
@@ -267,7 +443,6 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void loadData() {
-        // 1. Update Summary Dashboard (ignores soft-deleted rows)
         String dateFilter = "";
         if (periodMode == 0) dateFilter = getTodayDate();
         else if (periodMode == 1) dateFilter = getMonthDate();
@@ -291,7 +466,6 @@ public class MainActivity extends AppCompatActivity {
             tvTotalUdhaar.setText("Total Udhaar: Rs " + totalUdhaar);
         }
 
-        // 2. Load List
         ArrayList<String[]> dataList;
         boolean isUdhaarList;
 

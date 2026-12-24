@@ -12,7 +12,7 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Top Bar: Shop Name + Language Switch -->
+        <!-- Top Bar: Shop Name + Theme Toggle + Language Switch -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -31,6 +31,17 @@
                 android:textColor="#311B92"
                 android:textSize="20sp"
                 android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnTheme"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_marginEnd="6dp"
+                android:text="ڈارک تھیم"
+                android:textSize="11sp"
+                android:textColor="#5E35B1"
+                android:backgroundTint="#E8EAF6"
+                android:paddingHorizontal="10dp" />
 
             <Button
                 android:id="@+id/btnLangToggle"
@@ -158,7 +169,6 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:layout_marginTop="10dp"
-                    android:paddingTop="8dp"
                     android:background="#4527A0"
                     android:padding="8dp">
 
@@ -184,7 +194,7 @@
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 
-        <!-- Section Switcher Buttons: Transactions vs Udhaar Khata -->
+        <!-- Section Switcher Buttons: Transactions vs Udhaar Khata vs Deleted -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -197,25 +207,42 @@
                 android:layout_width="0dp"
                 android:layout_height="44dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="4dp"
                 android:text="حساب کتاب"
+                android:textSize="12sp"
                 android:textColor="#FFFFFF"
                 android:backgroundTint="#5E35B1"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                android:paddingHorizontal="4dp" />
 
             <Button
                 android:id="@+id/btnTabUdhaar"
                 android:layout_width="0dp"
                 android:layout_height="44dp"
                 android:layout_weight="1"
-                android:layout_marginStart="6dp"
+                android:layout_marginHorizontal="4dp"
                 android:text="ادھار کھاتہ"
+                android:textSize="12sp"
                 android:textColor="#5E35B1"
                 android:backgroundTint="#E8EAF6"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                android:paddingHorizontal="4dp" />
+
+            <Button
+                android:id="@+id/btnTabDeleted"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="0.85"
+                android:layout_marginStart="4dp"
+                android:text="محذوف"
+                android:textSize="12sp"
+                android:textColor="#5E35B1"
+                android:backgroundTint="#E8EAF6"
+                android:textStyle="bold"
+                android:paddingHorizontal="4dp" />
         </LinearLayout>
 
-        <!-- List for Transactions / Udhaar -->
+        <!-- List for Transactions / Udhaar / Deleted -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recyclerViewMain"
             android:layout_width="match_parent"
@@ -223,6 +250,17 @@
             android:layout_weight="1"
             android:paddingBottom="80dp"
             android:clipToPadding="false" />
+
+        <!-- Footer: Version + Credit -->
+        <TextView
+            android:id="@+id/tvVersion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:paddingVertical="6dp"
+            android:textColor="#5E35B1"
+            android:textSize="12sp"
+            android:alpha="0.85" />
 
     </LinearLayout>
 

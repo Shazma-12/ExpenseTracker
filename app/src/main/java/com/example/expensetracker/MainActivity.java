@@ -2,6 +2,9 @@ package com.example.expensetracker;
 
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -17,11 +20,13 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.android.material.snackbar.Snackbar;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -30,17 +35,22 @@ import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
 
+    private static final String PREFS_NAME = "smart_khata_prefs";
+    private static final String KEY_THEME_MODE = "theme_mode";
+
     private DBHelper db;
     private RecyclerView recyclerView;
     private CoordinatorLayout rootLayout;
+    private SharedPreferences prefs;
 
     private TextView tvAppTitle, tvProfitLabel, tvTotalBalance, tvIncomeLabel, tvIncome,
-            tvExpenseLabel, tvExpense, tvCylindersCount, tvTotalUdhaar;
-    private Button btnLangToggle, btnPeriodFilter, btnTabTrans, btnTabUdhaar;
+            tvExpenseLabel, tvExpense, tvCylindersCount, tvTotalUdhaar, tvVersion;
+    private Button btnLangToggle, btnThemeToggle, btnPeriodFilter, btnTabTrans, btnTabUdhaar, btnTabDeleted;
     private FloatingActionButton fabAdd;
 
     private boolean isUrdu = true;
-    private boolean isUdhaarTab = false;
+    private int activeTab = 0; // 0 = Transactions, 1 = Udhaar, 2 = Deleted / Recycle Bin
+    private boolean deletedShowingUdhaar = false;
     private int periodMode = 0; // 0 = Today (Daily), 1 = This Month, 2 = All Time
 
     private final String[] categoriesUrdu = {
@@ -60,6 +70,12 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+
+        // Saved Light/Dark theme apply karein (super.onCreate & setContentView se pehle)
+        int savedMode = prefs.getInt(KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        AppCompatDelegate.setDefaultNightMode(savedMode);
+
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
@@ -76,11 +92,14 @@ public class MainActivity extends AppCompatActivity {
         tvExpense = findViewById(R.id.tvExpense);
         tvCylindersCount = findViewById(R.id.tvCylindersCount);
         tvTotalUdhaar = findViewById(R.id.tvTotalUdhaar);
+        tvVersion = findViewById(R.id.tvVersion);
 
         btnLangToggle = findViewById(R.id.btnLangToggle);
+        btnThemeToggle = findViewById(R.id.btnTheme);
         btnPeriodFilter = findViewById(R.id.btnPeriodFilter);
         btnTabTrans = findViewById(R.id.btnTabTrans);
         btnTabUdhaar = findViewById(R.id.btnTabUdhaar);
+        btnTabDeleted = findViewById(R.id.btnTabDeleted); // Optional in XML (safe null check below)
         fabAdd = findViewById(R.id.fabAdd);
         recyclerView = findViewById(R.id.recyclerViewMain);
 
@@ -93,6 +112,20 @@ public class MainActivity extends AppCompatActivity {
             loadData();
         });
 
+        // Light / Dark Theme Toggle
+        if (btnThemeToggle != null) {
+            btnThemeToggle.setOnClickListener(v -> {
+                int current = AppCompatDelegate.getDefaultNightMode();
+                int next = (current == AppCompatDelegate.MODE_NIGHT_YES)
+                        ? AppCompatDelegate.MODE_NIGHT_NO
+                        : AppCompatDelegate.MODE_NIGHT_YES;
+
+                prefs.edit().putInt(KEY_THEME_MODE, next).apply();
+                AppCompatDelegate.setDefaultNightMode(next);
+                updateThemeButtonText();
+            });
+        }
+
         // Period Filter (Today -> Monthly -> All)
         btnPeriodFilter.setOnClickListener(v -> {
             periodMode = (periodMode + 1) % 3;
@@ -102,20 +135,33 @@ public class MainActivity extends AppCompatActivity {
 
         // Tabs
         btnTabTrans.setOnClickListener(v -> {
-            isUdhaarTab = false;
+            activeTab = 0;
             updateTabStyles();
             loadData();
         });
 
         btnTabUdhaar.setOnClickListener(v -> {
-            isUdhaarTab = true;
+            activeTab = 1;
             updateTabStyles();
             loadData();
         });
 
+        if (btnTabDeleted != null) {
+            btnTabDeleted.setOnClickListener(v -> {
+                if (activeTab == 2) {
+                    deletedShowingUdhaar = !deletedShowingUdhaar;
+                } else {
+                    activeTab = 2;
+                    deletedShowingUdhaar = false;
+                }
+                updateTabStyles();
+                loadData();
+            });
+        }
+
         // Floating + Button
         fabAdd.setOnClickListener(v -> {
-            if (isUdhaarTab) {
+            if (activeTab == 1) {
                 showUdhaarDialog(null);
             } else {
                 showTransactionDialog(null);
@@ -138,6 +184,9 @@ public class MainActivity extends AppCompatActivity {
             tvExpenseLabel.setText("↑ خرچہ (خریداری)");
             btnTabTrans.setText("حساب کتاب");
             btnTabUdhaar.setText("ادھار کھاتہ");
+            if (btnTabDeleted != null) {
+                btnTabDeleted.setText(deletedShowingUdhaar ? "محذوف (ادھار)" : "محذوف");
+            }
 
             if (periodMode == 0) btnPeriodFilter.setText("آج کا حساب");
             else if (periodMode == 1) btnPeriodFilter.setText("اس مہینے کا");
@@ -150,24 +199,62 @@ public class MainActivity extends AppCompatActivity {
             tvExpenseLabel.setText("↑ Expense (Purchase)");
             btnTabTrans.setText("Transactions");
             btnTabUdhaar.setText("Udhaar Khata");
+            if (btnTabDeleted != null) {
+                btnTabDeleted.setText(deletedShowingUdhaar ? "Deleted (Udhaar)" : "Deleted");
+            }
 
             if (periodMode == 0) btnPeriodFilter.setText("Today");
             else if (periodMode == 1) btnPeriodFilter.setText("This Month");
             else btnPeriodFilter.setText("All Time");
         }
+
+        updateVersionText();
+        updateThemeButtonText();
+    }
+
+    private void updateVersionText() {
+        if (tvVersion == null) return;
+
+        String versionName = "1.0";
+        try {
+            PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (pInfo.versionName != null && !pInfo.versionName.isEmpty()) {
+                versionName = pInfo.versionName;
+            }
+        } catch (PackageManager.NameNotFoundException e) {
+            e.printStackTrace();
+        }
+
+        tvVersion.setText(isUrdu
+                ? "ورژن " + versionName + " • شازمہ منور"
+                : "v" + versionName + " • Crafted by Shazma Munawar");
+    }
+
+    private void updateThemeButtonText() {
+        if (btnThemeToggle == null) return;
+
+        int current = AppCompatDelegate.getDefaultNightMode();
+        if (isUrdu) {
+            btnThemeToggle.setText(current == AppCompatDelegate.MODE_NIGHT_YES ? "لائٹ تھیم" : "ڈارک تھیم");
+        } else {
+            btnThemeToggle.setText(current == AppCompatDelegate.MODE_NIGHT_YES ? "Light Theme" : "Dark Theme");
+        }
     }
 
     private void updateTabStyles() {
-        if (!isUdhaarTab) {
-            btnTabTrans.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#5E35B1")));
-            btnTabTrans.setTextColor(Color.WHITE);
-            btnTabUdhaar.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#E8EAF6")));
-            btnTabUdhaar.setTextColor(Color.parseColor("#5E35B1"));
-        } else {
-            btnTabUdhaar.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#5E35B1")));
-            btnTabUdhaar.setTextColor(Color.WHITE);
-            btnTabTrans.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#E8EAF6")));
-            btnTabTrans.setTextColor(Color.parseColor("#5E35B1"));
+        int activeBg = Color.parseColor("#5E35B1");
+        int inactiveBg = Color.parseColor("#E8EAF6");
+        int inactiveText = Color.parseColor("#5E35B1");
+
+        btnTabTrans.setBackgroundTintList(android.content.res.ColorStateList.valueOf(activeTab == 0 ? activeBg : inactiveBg));
+        btnTabTrans.setTextColor(activeTab == 0 ? Color.WHITE : inactiveText);
+
+        btnTabUdhaar.setBackgroundTintList(android.content.res.ColorStateList.valueOf(activeTab == 1 ? activeBg : inactiveBg));
+        btnTabUdhaar.setTextColor(activeTab == 1 ? Color.WHITE : inactiveText);
+
+        if (btnTabDeleted != null) {
+            btnTabDeleted.setBackgroundTintList(android.content.res.ColorStateList.valueOf(activeTab == 2 ? Color.parseColor("#C62828") : inactiveBg));
+            btnTabDeleted.setTextColor(activeTab == 2 ? Color.WHITE : inactiveText);
         }
     }
 
@@ -180,7 +267,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void loadData() {
-        // 1. Update Summary Dashboard
+        // 1. Update Summary Dashboard (ignores soft-deleted rows)
         String dateFilter = "";
         if (periodMode == 0) dateFilter = getTodayDate();
         else if (periodMode == 1) dateFilter = getMonthDate();
@@ -205,16 +292,31 @@ public class MainActivity extends AppCompatActivity {
         }
 
         // 2. Load List
-        ArrayList<String[]> dataList = isUdhaarTab ? db.getAllUdhaar() : db.getAllTransactions("All");
-        ExpenseAdapter adapter = new ExpenseAdapter(dataList, isUdhaarTab, isUrdu, new ExpenseAdapter.OnItemClickListener() {
+        ArrayList<String[]> dataList;
+        boolean isUdhaarList;
+
+        if (activeTab == 0) {
+            dataList = db.getAllTransactions("All");
+            isUdhaarList = false;
+        } else if (activeTab == 1) {
+            dataList = db.getAllUdhaar();
+            isUdhaarList = true;
+        } else {
+            dataList = deletedShowingUdhaar ? db.getDeletedUdhaar() : db.getDeletedTransactions();
+            isUdhaarList = deletedShowingUdhaar;
+        }
+
+        ExpenseAdapter adapter = new ExpenseAdapter(dataList, isUdhaarList, isUrdu, new ExpenseAdapter.OnItemClickListener() {
             @Override
             public void onItemClick(String[] item) {
-                showItemOptions(item);
+                if (activeTab == 2) showDeletedItemOptions(item, isUdhaarList);
+                else showItemOptions(item);
             }
 
             @Override
             public void onItemLongClick(String[] item) {
-                showItemOptions(item);
+                if (activeTab == 2) showDeletedItemOptions(item, isUdhaarList);
+                else showItemOptions(item);
             }
         });
         recyclerView.setAdapter(adapter);
@@ -222,8 +324,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void showItemOptions(String[] item) {
         String[] options = isUrdu
-                ? new String[]{"واٹس ایپ رسید بھیجیں", "تبدیل کریں (Edit)", "ختم کریں (Delete)"}
-                : new String[]{"Send WhatsApp Receipt", "Edit / Update", "Delete"};
+                ? new String[]{"واٹس ایپ رسید بھیجیں", "تبدیل کریں (Edit)", "محذوف میں بھیجیں (Delete)"}
+                : new String[]{"Send WhatsApp Receipt", "Edit / Update", "Move to Deleted"};
 
         new AlertDialog.Builder(this)
                 .setTitle(isUrdu ? "آپشن منتخب کریں" : "Select Option")
@@ -231,14 +333,48 @@ public class MainActivity extends AppCompatActivity {
                     if (which == 0) {
                         sendWhatsAppReceipt(item);
                     } else if (which == 1) {
-                        if (isUdhaarTab) showUdhaarDialog(item);
+                        if (activeTab == 1) showUdhaarDialog(item);
                         else showTransactionDialog(item);
                     } else if (which == 2) {
                         int id = Integer.parseInt(item[0]);
-                        if (isUdhaarTab) db.deleteUdhaar(id);
+                        boolean isUdhaar = (activeTab == 1);
+                        if (isUdhaar) db.deleteUdhaar(id);
                         else db.deleteTransaction(id);
                         loadData();
-                        Toast.makeText(this, isUrdu ? "ختم ہو گیا" : "Deleted", Toast.LENGTH_SHORT).show();
+
+                        Snackbar.make(rootLayout,
+                                        isUrdu ? "محذوف میں منتقل ہو گیا" : "Moved to Deleted",
+                                        Snackbar.LENGTH_LONG)
+                                .setAction(isUrdu ? "واپس لائیں" : "Undo", v -> {
+                                    if (isUdhaar) db.restoreUdhaar(id);
+                                    else db.restoreTransaction(id);
+                                    loadData();
+                                })
+                                .show();
+                    }
+                })
+                .show();
+    }
+
+    private void showDeletedItemOptions(String[] item, boolean isUdhaar) {
+        String[] options = isUrdu
+                ? new String[]{"بحال کریں (Restore)", "ہمیشہ کے لیے ختم کریں"}
+                : new String[]{"Restore", "Delete Permanently"};
+
+        new AlertDialog.Builder(this)
+                .setTitle(isUrdu ? "محذوف ریکارڈ" : "Deleted Record")
+                .setItems(options, (dialog, which) -> {
+                    int id = Integer.parseInt(item[0]);
+                    if (which == 0) {
+                        if (isUdhaar) db.restoreUdhaar(id);
+                        else db.restoreTransaction(id);
+                        loadData();
+                        Toast.makeText(this, isUrdu ? "بحال ہو گیا" : "Restored", Toast.LENGTH_SHORT).show();
+                    } else if (which == 1) {
+                        if (isUdhaar) db.deleteUdhaarPermanently(id);
+                        else db.deleteTransactionPermanently(id);
+                        loadData();
+                        Toast.makeText(this, isUrdu ? "ہمیشہ کے لیے ختم ہو گیا" : "Deleted permanently", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .show();
@@ -248,8 +384,7 @@ public class MainActivity extends AppCompatActivity {
         String msg;
         String phone = "";
 
-        if (isUdhaarTab) {
-            // [0]=id, [1]=name, [2]=phone, [3]=detail, [4]=total, [5]=paid, [6]=remaining, [7]=date
+        if (activeTab == 1) {
             phone = item[2].replaceAll("[^0-9]", "");
             if (isUrdu) {
                 msg = "اسمارٹ کھاتہ - رسید\n"
@@ -275,7 +410,6 @@ public class MainActivity extends AppCompatActivity {
                         + "Thank you for your business!";
             }
         } else {
-            // [0]=id, [1]=title, [2]=amount, [3]=category, [4]=type, [5]=cylinders, [6]=date
             if (isUrdu) {
                 msg = "اسمارٹ کھاتہ - رسید\n"
                         + "تاریخ: " + item[6] + "\n"
@@ -363,7 +497,7 @@ public class MainActivity extends AppCompatActivity {
                     int cyl = cylStr.isEmpty() ? 0 : Integer.parseInt(cylStr);
                     String type = rgType.getCheckedRadioButtonId() == R.id.rbIncome ? "Income" : "Expense";
                     String category = spinner.getSelectedItem().toString();
-                    String date = (existingItem != null) ? existingItem[6] : getTodayDate();
+                    String date = (existingItem != null) ? existingItem[6] : DBHelper.getCurrentDateTime();
 
                     if (existingItem == null) {
                         db.insertTransaction(title, amount, category, type, cyl, date);
@@ -415,7 +549,7 @@ public class MainActivity extends AppCompatActivity {
                     double total = Double.parseDouble(totalStr);
                     String paidStr = etPaid.getText().toString().trim();
                     double paid = paidStr.isEmpty() ? 0 : Double.parseDouble(paidStr);
-                    String date = (existingItem != null) ? existingItem[7] : getTodayDate();
+                    String date = (existingItem != null) ? existingItem[7] : DBHelper.getCurrentDateTime();
 
                     if (existingItem == null) {
                         db.insertUdhaar(name, phone, detail, total, paid, date);

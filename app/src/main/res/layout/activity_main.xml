@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.coordinatorlayout.widget.CoordinatorLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/rootLayout"
     android:layout_width="match_parent"
@@ -10,26 +9,27 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:padding="14dp">
 
-        <!-- Top Bar: Shop Name + Theme Toggle + Language Switch -->
+        <!-- Top Bar -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingHorizontal="16dp"
-            android:paddingTop="12dp"
-            android:paddingBottom="4dp">
+            android:orientation="horizontal"
+            android:layout_marginBottom="10dp">
 
             <TextView
                 android:id="@+id/tvAppTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="گیس شاپ منیجر"
-                android:textColor="#311B92"
-                android:textSize="20sp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="اسمارٹ کھاتہ"
+                android:textColor="#1A237E"
+                android:textSize="22sp"
                 android:textStyle="bold" />
 
             <Button
@@ -37,31 +37,33 @@
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
                 android:layout_marginEnd="6dp"
-                android:text="ڈارک تھیم"
-                android:textSize="11sp"
-                android:textColor="#5E35B1"
-                android:backgroundTint="#E8EAF6"
-                android:paddingHorizontal="10dp" />
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:maxLines="1"
+                android:paddingHorizontal="10dp"
+                android:text="ڈارک"
+                android:textSize="12sp" />
 
             <Button
                 android:id="@+id/btnLangToggle"
                 android:layout_width="wrap_content"
                 android:layout_height="38dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:maxLines="1"
+                android:paddingHorizontal="12dp"
                 android:text="English"
-                android:textSize="12sp"
-                android:textColor="#FFFFFF"
-                android:backgroundTint="#5E35B1"
-                android:paddingHorizontal="12dp" />
+                android:textSize="12sp" />
         </LinearLayout>
 
-        <!-- Dashboard Summary Card -->
-        <androidx.cardview.widget.CardView
+        <!-- Summary Card -->
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_margin="12dp"
+            android:layout_marginBottom="12dp"
+            app:cardBackgroundColor="#5E35B1"
             app:cardCornerRadius="18dp"
-            app:cardElevation="6dp"
-            app:cardBackgroundColor="#5E35B1">
+            app:cardElevation="4dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -69,74 +71,54 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <!-- Header Row: Profit Label + Period Filter -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnPeriodFilter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:backgroundTint="#FFFFFF"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:maxLines="1"
+                        android:paddingHorizontal="12dp"
+                        android:text="آج"
+                        android:textColor="#311B92"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tvProfitLabel"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="منافع / بچت"
-                        android:textColor="#E0D7F5"
-                        android:textSize="14sp" />
-
-                    <Button
-                        android:id="@+id/btnPeriodFilter"
-                        android:layout_width="wrap_content"
-                        android:layout_height="34dp"
-                        android:text="آج کا حساب"
-                        android:textSize="11sp"
-                        android:textColor="#5E35B1"
-                        android:backgroundTint="#FFFFFF"
-                        android:paddingHorizontal="10dp" />
+                        android:gravity="end"
+                        android:maxLines="1"
+                        android:text="گیس منافع (ادھار الگ)"
+                        android:textColor="#EDE7F6"
+                        android:textSize="13sp" />
                 </LinearLayout>
 
-                <!-- Net Profit Amount -->
                 <TextView
                     android:id="@+id/tvTotalBalance"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Rs 0.0"
+                    android:layout_marginTop="6dp"
+                    android:gravity="end"
+                    android:text="Rs 0"
                     android:textColor="#FFFFFF"
-                    android:textSize="28sp"
+                    android:textSize="30sp"
                     android:textStyle="bold" />
 
-                <!-- Income & Expense Row -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:layout_marginTop="12dp">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/tvIncomeLabel"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="↓ فروخت (آمدنی)"
-                            android:textColor="#A5D6A7"
-                            android:textSize="12sp" />
-
-                        <TextView
-                            android:id="@+id/tvIncome"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Rs 0.0"
-                            android:textColor="#FFFFFF"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -146,134 +128,157 @@
 
                         <TextView
                             android:id="@+id/tvExpenseLabel"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="↑ خرچہ (خریداری)"
-                            android:textColor="#EF9A9A"
+                            android:maxLines="1"
+                            android:text="خرید (BUY)"
+                            android:textColor="#FFE0B2"
                             android:textSize="12sp" />
 
                         <TextView
                             android:id="@+id/tvExpense"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Rs 0.0"
+                            android:text="Rs 0"
                             android:textColor="#FFFFFF"
-                            android:textSize="15sp"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvIncomeLabel"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="end"
+                            android:maxLines="1"
+                            android:text="فروخت (SALE)"
+                            android:textColor="#C8E6C9"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tvIncome"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="end"
+                            android:text="Rs 0"
+                            android:textColor="#FFFFFF"
+                            android:textSize="16sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Cylinders Sold & Total Udhaar Row -->
+                <!-- Stock & Udhaar Strip -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="12dp"
                     android:background="#4527A0"
-                    android:padding="8dp">
+                    android:orientation="vertical"
+                    android:padding="10dp">
 
                     <TextView
                         android:id="@+id/tvCylindersCount"
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="سلنڈر فروخت: 0"
-                        android:textColor="#FFE082"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:text="خرید: 0kg | فروخت: 0kg | F:0 E:0"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp" />
 
                     <TextView
                         android:id="@+id/tvTotalUdhaar"
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="کل ادھار: Rs 0"
-                        android:textColor="#FFCDD2"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                        android:layout_marginTop="2dp"
+                        android:maxLines="1"
+                        android:ellipsize="end"
+                        android:text="ادھار: Rs 0 | باقی: Rs 0"
+                        android:textColor="#E1BEE7"
+                        android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
-        </androidx.cardview.widget.CardView>
+        </com.google.android.material.card.MaterialCardView>
 
-        <!-- Section Switcher Buttons: Transactions vs Udhaar Khata vs Deleted -->
+        <!-- Tabs -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingHorizontal="12dp"
-            android:layout_marginBottom="6dp">
+            android:layout_marginBottom="10dp"
+            android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btnTabTrans"
                 android:layout_width="0dp"
                 android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="4dp"
-                android:text="حساب کتاب"
-                android:textSize="12sp"
-                android:textColor="#FFFFFF"
-                android:backgroundTint="#5E35B1"
-                android:textStyle="bold"
-                android:paddingHorizontal="4dp" />
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:maxLines="1"
+                android:text="حساب"
+                android:textSize="13sp" />
 
             <Button
                 android:id="@+id/btnTabUdhaar"
                 android:layout_width="0dp"
                 android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:layout_marginHorizontal="4dp"
-                android:text="ادھار کھاتہ"
-                android:textSize="12sp"
-                android:textColor="#5E35B1"
-                android:backgroundTint="#E8EAF6"
-                android:textStyle="bold"
-                android:paddingHorizontal="4dp" />
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:maxLines="1"
+                android:text="ادھار"
+                android:textSize="13sp" />
 
             <Button
                 android:id="@+id/btnTabDeleted"
                 android:layout_width="0dp"
                 android:layout_height="44dp"
-                android:layout_weight="0.85"
-                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:maxLines="1"
                 android:text="محذوف"
-                android:textSize="12sp"
-                android:textColor="#5E35B1"
-                android:backgroundTint="#E8EAF6"
-                android:textStyle="bold"
-                android:paddingHorizontal="4dp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- List for Transactions / Udhaar / Deleted -->
+        <!-- List -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recyclerViewMain"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:paddingBottom="80dp"
-            android:clipToPadding="false" />
+            android:clipToPadding="false"
+            android:paddingBottom="76dp" />
 
-        <!-- Footer: Version + Credit -->
+        <!-- Footer -->
         <TextView
             android:id="@+id/tvVersion"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:paddingVertical="6dp"
-            android:textColor="#5E35B1"
-            android:textSize="12sp"
-            android:alpha="0.85" />
-
+            android:paddingTop="6dp"
+            android:text="ورژن 1.4 • شازمہ منور (ٹولز)"
+            android:textColor="#616161"
+            android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Floating + Button -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/fabAdd"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
+        android:layout_gravity="bottom|start"
         android:layout_margin="20dp"
-        android:src="@android:drawable/ic_input_add"
-        app:tint="#FFFFFF"
+        android:contentDescription="Add"
         app:backgroundTint="#5E35B1"
-        android:contentDescription="Add" />
+        app:srcCompat="@android:drawable/ic_input_add"
+        app:tint="#FFFFFF" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

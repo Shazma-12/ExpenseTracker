@@ -9,17 +9,20 @@ import android.database.sqlite.SQLiteOpenHelper;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 
 public class DBHelper extends SQLiteOpenHelper {
 
     private static final String DB_NAME = "GasShopDB.db";
-    private static final int DB_VERSION = 4; // Upgraded from 3 -> 4 for audit_logs & app_meta
+    private static final int DB_VERSION = 6; // Upgraded from 5 -> 6 for cylinder_stock
 
     private static final String TABLE_TRANS = "transactions";
     private static final String TABLE_UDHAAR = "udhaar";
     private static final String TABLE_AUDIT = "audit_logs";
     private static final String TABLE_META = "app_meta";
+    private static final String TABLE_GAS = "gas_entries";
+    private static final String TABLE_STOCK = "cylinder_stock";
 
     public DBHelper(Context context) {
         super(context, DB_NAME, null, DB_VERSION);
@@ -51,6 +54,8 @@ public class DBHelper extends SQLiteOpenHelper {
                 "deleted_at TEXT)");
 
         createV4Tables(db);
+        createV5Tables(db);
+        createV6Tables(db);
     }
 
     private void createV4Tables(SQLiteDatabase db) {
@@ -67,6 +72,42 @@ public class DBHelper extends SQLiteOpenHelper {
                 "meta_value TEXT)");
     }
 
+    private void createV5Tables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_GAS + " (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "entry_type TEXT NOT NULL, " +
+                "kg REAL NOT NULL DEFAULT 0, " +
+                "rate_per_kg REAL NOT NULL DEFAULT 0, " +
+                "total_amount REAL NOT NULL DEFAULT 0, " +
+                "party_name TEXT, " +
+                "party_phone TEXT, " +
+                "paid_amount REAL NOT NULL DEFAULT 0, " +
+                "remaining_amount REAL NOT NULL DEFAULT 0, " +
+                "payment_mode TEXT NOT NULL DEFAULT 'CASH', " +
+                "date TEXT NOT NULL, " +
+                "is_deleted INTEGER NOT NULL DEFAULT 0, " +
+                "deleted_at TEXT)");
+    }
+
+    private void createV6Tables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_STOCK + " (" +
+                "id INTEGER PRIMARY KEY CHECK (id = 1), " +
+                "filled_cylinders INTEGER NOT NULL DEFAULT 0, " +
+                "empty_cylinders INTEGER NOT NULL DEFAULT 0, " +
+                "deposit_cylinders INTEGER NOT NULL DEFAULT 0, " +
+                "low_stock_threshold INTEGER NOT NULL DEFAULT 5, " +
+                "updated_at TEXT NOT NULL)");
+
+        ContentValues cv = new ContentValues();
+        cv.put("id", 1);
+        cv.put("filled_cylinders", 0);
+        cv.put("empty_cylinders", 0);
+        cv.put("deposit_cylinders", 0);
+        cv.put("low_stock_threshold", 5);
+        cv.put("updated_at", getCurrentDateTime());
+        db.insertWithOnConflict(TABLE_STOCK, null, cv, SQLiteDatabase.CONFLICT_IGNORE);
+    }
+
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         db.beginTransaction();
@@ -79,6 +120,12 @@ public class DBHelper extends SQLiteOpenHelper {
             }
             if (oldVersion < 4) {
                 createV4Tables(db);
+            }
+            if (oldVersion < 5) {
+                createV5Tables(db);
+            }
+            if (oldVersion < 6) {
+                createV6Tables(db);
             }
             db.setTransactionSuccessful();
         } finally {
@@ -113,6 +160,38 @@ public class DBHelper extends SQLiteOpenHelper {
             return getCurrentDateTime();
         }
         return date.trim();
+    }
+
+    // ==================== CYLINDER STOCK ====================
+
+    public int[] getCylinderStock() {
+        SQLiteDatabase db = this.getReadableDatabase();
+        Cursor c = db.rawQuery(
+                "SELECT filled_cylinders, empty_cylinders, deposit_cylinders, low_stock_threshold FROM " + TABLE_STOCK + " WHERE id=1",
+                null);
+        int[] res = new int[]{0, 0, 0, 5};
+        if (c.moveToFirst()) {
+            res[0] = c.getInt(0);
+            res[1] = c.getInt(1);
+            res[2] = c.getInt(2);
+            res[3] = c.getInt(3);
+        }
+        c.close();
+        return res;
+    }
+
+    public void setCylinderStock(int filled, int empty, int deposit, int threshold) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put("id", 1);
+        cv.put("filled_cylinders", Math.max(0, filled));
+        cv.put("empty_cylinders", Math.max(0, empty));
+        cv.put("deposit_cylinders", Math.max(0, deposit));
+        cv.put("low_stock_threshold", Math.max(0, threshold));
+        cv.put("updated_at", getCurrentDateTime());
+        db.insertWithOnConflict(TABLE_STOCK, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+        logAudit("UPDATE_STOCK", "CYLINDERS", 1,
+                "Filled:" + filled + " Empty:" + empty + " Deposit:" + deposit);
     }
 
     // ==================== AUDIT LOGS & APP META ====================
@@ -170,6 +249,152 @@ public class DBHelper extends SQLiteOpenHelper {
         }
         c.close();
         return val;
+    }
+
+    // ==================== GAS ENTRIES (BUY / SALE PER-KG) ====================
+
+    public boolean insertGasEntry(String entryType, double kg, double ratePerKg, double totalAmount,
+                                  String partyName, String partyPhone, double paidAmount,
+                                  String paymentMode, String date) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        String type = "BUY".equalsIgnoreCase(entryType) ? "BUY" : "SALE";
+        double computedTotal = (totalAmount > 0) ? totalAmount : (kg * ratePerKg);
+        double remaining = Math.max(0, computedTotal - paidAmount);
+        String mode = (paymentMode == null || paymentMode.trim().isEmpty()) ? "CASH" : paymentMode.trim().toUpperCase(Locale.ROOT);
+
+        ContentValues cv = new ContentValues();
+        cv.put("entry_type", type);
+        cv.put("kg", kg);
+        cv.put("rate_per_kg", ratePerKg);
+        cv.put("total_amount", computedTotal);
+        cv.put("party_name", partyName == null ? "" : partyName.trim());
+        cv.put("party_phone", partyPhone == null ? "" : partyPhone.trim());
+        cv.put("paid_amount", paidAmount);
+        cv.put("remaining_amount", remaining);
+        cv.put("payment_mode", mode);
+        cv.put("date", resolveDate(date));
+        cv.put("is_deleted", 0);
+        cv.putNull("deleted_at");
+
+        long id = db.insert(TABLE_GAS, null, cv);
+        if (id != -1) {
+            logAudit("CREATE", "GAS_" + type, (int) id,
+                    kg + "kg @ " + ratePerKg + " = " + computedTotal + " (" + mode + ")");
+            return true;
+        }
+        return false;
+    }
+
+    public ArrayList<String[]> getAllGasEntries(String typeFilter) {
+        ArrayList<String[]> list = new ArrayList<>();
+        SQLiteDatabase db = this.getReadableDatabase();
+        Cursor c;
+        if ("BUY".equalsIgnoreCase(typeFilter) || "SALE".equalsIgnoreCase(typeFilter)) {
+            c = db.rawQuery(
+                    "SELECT id, entry_type, kg, rate_per_kg, total_amount, party_name, party_phone, " +
+                            "paid_amount, remaining_amount, payment_mode, date, deleted_at " +
+                            "FROM " + TABLE_GAS + " WHERE is_deleted=0 AND entry_type=? ORDER BY id DESC",
+                    new String[]{typeFilter.toUpperCase(Locale.ROOT)});
+        } else {
+            c = db.rawQuery(
+                    "SELECT id, entry_type, kg, rate_per_kg, total_amount, party_name, party_phone, " +
+                            "paid_amount, remaining_amount, payment_mode, date, deleted_at " +
+                            "FROM " + TABLE_GAS + " WHERE is_deleted=0 ORDER BY id DESC",
+                    null);
+        }
+
+        if (c.moveToFirst()) {
+            do {
+                list.add(new String[]{
+                        String.valueOf(c.getInt(0)),
+                        c.getString(1),
+                        String.valueOf(c.getDouble(2)),
+                        String.valueOf(c.getDouble(3)),
+                        String.valueOf(c.getDouble(4)),
+                        c.getString(5),
+                        c.getString(6),
+                        String.valueOf(c.getDouble(7)),
+                        String.valueOf(c.getDouble(8)),
+                        c.getString(9),
+                        c.getString(10),
+                        c.getString(11)
+                });
+            } while (c.moveToNext());
+        }
+        c.close();
+        return list;
+    }
+
+    public boolean deleteGasEntry(int id) {
+        SQLiteDatabase db = this.getWritableDatabase();
+        ContentValues cv = new ContentValues();
+        cv.put("is_deleted", 1);
+        cv.put("deleted_at", getCurrentDateTime());
+        boolean ok = db.update(TABLE_GAS, cv, "id=?", new String[]{String.valueOf(id)}) > 0;
+        if (ok) logAudit("SOFT_DELETE", "GAS", id, "Moved to recycle bin");
+        return ok;
+    }
+
+    public double[] getGasSummary(String dateFilter) {
+        SQLiteDatabase db = this.getReadableDatabase();
+        double buyAmt = 0, buyKg = 0, saleAmt = 0, saleKg = 0, gasUdhaar = 0, gasBaki = 0;
+
+        Cursor avgC = db.rawQuery(
+                "SELECT SUM(total_amount), SUM(kg) FROM " + TABLE_GAS +
+                        " WHERE is_deleted=0 AND entry_type='BUY'", null);
+        double allBuyAmt = 0, allBuyKg = 0;
+        if (avgC.moveToFirst()) {
+            allBuyAmt = avgC.getDouble(0);
+            allBuyKg = avgC.getDouble(1);
+        }
+        avgC.close();
+        double avgBuyRate = (allBuyKg > 0) ? (allBuyAmt / allBuyKg) : 0;
+
+        Cursor c;
+        if (dateFilter == null || dateFilter.trim().isEmpty()) {
+            c = db.rawQuery(
+                    "SELECT entry_type, kg, total_amount, remaining_amount, payment_mode FROM " +
+                            TABLE_GAS + " WHERE is_deleted=0", null);
+        } else {
+            c = db.rawQuery(
+                    "SELECT entry_type, kg, total_amount, remaining_amount, payment_mode FROM " +
+                            TABLE_GAS + " WHERE is_deleted=0 AND date LIKE ?",
+                    new String[]{"%" + dateFilter.trim() + "%"});
+        }
+
+        if (c.moveToFirst()) {
+            do {
+                String type = c.getString(0);
+                double kg = c.getDouble(1);
+                double total = c.getDouble(2);
+                double rem = Math.max(0, c.getDouble(3));
+                String mode = c.getString(4);
+
+                if ("BUY".equalsIgnoreCase(type)) {
+                    buyAmt += total;
+                    buyKg += kg;
+                } else {
+                    saleAmt += total;
+                    saleKg += kg;
+                }
+
+                if ("UDHAAR".equalsIgnoreCase(mode)) {
+                    gasUdhaar += rem;
+                } else if ("BAKI".equalsIgnoreCase(mode)) {
+                    gasBaki += rem;
+                }
+            } while (c.moveToNext());
+        }
+        c.close();
+
+        double soldGasCost = saleKg * avgBuyRate;
+        double gasProfit = saleAmt - soldGasCost;
+
+        return new double[]{
+                buyAmt, buyKg, avgBuyRate,
+                saleAmt, saleKg, soldGasCost,
+                gasProfit, gasUdhaar, gasBaki
+        };
     }
 
     // ==================== TRANSACTIONS (SALE / EXPENSE) ====================
@@ -331,8 +556,7 @@ public class DBHelper extends SQLiteOpenHelper {
 
     public boolean insertUdhaar(String name, String phone, String detail, double total, double paid, String date) {
         SQLiteDatabase db = this.getWritableDatabase();
-        double remaining = total - paid;
-        if (remaining < 0) remaining = 0;
+        double remaining = Math.max(0, total - paid);
 
         ContentValues cv = new ContentValues();
         cv.put("customer_name", name);
@@ -354,8 +578,7 @@ public class DBHelper extends SQLiteOpenHelper {
 
     public boolean updateUdhaar(int id, String name, String phone, String detail, double total, double paid, String date) {
         SQLiteDatabase db = this.getWritableDatabase();
-        double remaining = total - paid;
-        if (remaining < 0) remaining = 0;
+        double remaining = Math.max(0, total - paid);
 
         ContentValues cv = new ContentValues();
         cv.put("customer_name", name);
@@ -368,6 +591,72 @@ public class DBHelper extends SQLiteOpenHelper {
         boolean ok = db.update(TABLE_UDHAAR, cv, "id=?", new String[]{String.valueOf(id)}) > 0;
         if (ok) logAudit("UPDATE", "UDHAAR", id, name + " rem: " + remaining);
         return ok;
+    }
+
+    public boolean recordUdhaarWasooli(int id, double wasoolAmount) {
+        if (wasoolAmount <= 0) return false;
+        SQLiteDatabase db = this.getWritableDatabase();
+        Cursor c = db.rawQuery(
+                "SELECT customer_name, total_amount, paid_amount FROM " + TABLE_UDHAAR + " WHERE id=? AND is_deleted=0",
+                new String[]{String.valueOf(id)});
+        if (!c.moveToFirst()) {
+            c.close();
+            return false;
+        }
+        String name = c.getString(0);
+        double total = c.getDouble(1);
+        double paid = c.getDouble(2) + wasoolAmount;
+        double rem = Math.max(0, total - paid);
+        c.close();
+
+        ContentValues cv = new ContentValues();
+        cv.put("paid_amount", paid);
+        cv.put("remaining_amount", rem);
+        boolean ok = db.update(TABLE_UDHAAR, cv, "id=?", new String[]{String.valueOf(id)}) > 0;
+        if (ok) {
+            logAudit("WASOOLI", "UDHAAR", id, name + " received " + wasoolAmount + ", rem: " + rem);
+        }
+        return ok;
+    }
+
+    public ArrayList<String[]> getCustomerUdhaarLedger() {
+        LinkedHashMap<String, double[]> map = new LinkedHashMap<>();
+        LinkedHashMap<String, String> phones = new LinkedHashMap<>();
+        for (String[] row : getAllUdhaar()) {
+            String key = row[1].trim().isEmpty() ? "Unknown" : row[1].trim();
+            double[] agg = map.get(key);
+            if (agg == null) {
+                agg = new double[]{0, 0, 0, 0};
+                map.put(key, agg);
+                phones.put(key, row[2]);
+            }
+            agg[0] += parseSafe(row[4]); // total
+            agg[1] += parseSafe(row[5]); // paid
+            agg[2] += parseSafe(row[6]); // remaining
+            agg[3] += 1;                 // count
+        }
+
+        ArrayList<String[]> out = new ArrayList<>();
+        for (String name : map.keySet()) {
+            double[] agg = map.get(name);
+            out.add(new String[]{
+                    name,
+                    phones.get(name),
+                    String.valueOf(agg[0]),
+                    String.valueOf(agg[1]),
+                    String.valueOf(agg[2]),
+                    String.valueOf((int) agg[3])
+            });
+        }
+        return out;
+    }
+
+    private double parseSafe(String s) {
+        try {
+            return Double.parseDouble(s);
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     public boolean deleteUdhaar(int id) {
@@ -512,6 +801,31 @@ public class DBHelper extends SQLiteOpenHelper {
             } while (uc.moveToNext());
         }
         uc.close();
+        sb.append("\n  ],\n");
+
+        sb.append("  \"gas_entries\": [");
+        Cursor gc = db.rawQuery("SELECT id, entry_type, kg, rate_per_kg, total_amount, party_name, party_phone, paid_amount, remaining_amount, payment_mode, date, is_deleted, deleted_at FROM " + TABLE_GAS, null);
+        first = true;
+        if (gc.moveToFirst()) {
+            do {
+                if (!first) sb.append(",");
+                first = false;
+                sb.append("\n    {\"id\":").append(gc.getInt(0))
+                        .append(",\"entry_type\":\"").append(escapeJson(gc.getString(1)))
+                        .append("\",\"kg\":").append(gc.getDouble(2))
+                        .append(",\"rate_per_kg\":").append(gc.getDouble(3))
+                        .append(",\"total_amount\":").append(gc.getDouble(4))
+                        .append(",\"party_name\":\"").append(escapeJson(gc.getString(5)))
+                        .append("\",\"party_phone\":\"").append(escapeJson(gc.getString(6)))
+                        .append("\",\"paid_amount\":").append(gc.getDouble(7))
+                        .append(",\"remaining_amount\":").append(gc.getDouble(8))
+                        .append(",\"payment_mode\":\"").append(escapeJson(gc.getString(9)))
+                        .append("\",\"date\":\"").append(escapeJson(gc.getString(10)))
+                        .append("\",\"is_deleted\":").append(gc.getInt(11))
+                        .append(",\"deleted_at\":\"").append(escapeJson(gc.getString(12))).append("\"}");
+            } while (gc.moveToNext());
+        }
+        gc.close();
         sb.append("\n  ]\n}");
         return sb.toString();
     }
@@ -521,12 +835,14 @@ public class DBHelper extends SQLiteOpenHelper {
             org.json.JSONObject root = new org.json.JSONObject(jsonText);
             org.json.JSONArray transArr = root.optJSONArray("transactions");
             org.json.JSONArray udhaarArr = root.optJSONArray("udhaar");
+            org.json.JSONArray gasArr = root.optJSONArray("gas_entries");
 
             SQLiteDatabase db = this.getWritableDatabase();
             db.beginTransaction();
             try {
                 db.delete(TABLE_TRANS, null, null);
                 db.delete(TABLE_UDHAAR, null, null);
+                db.delete(TABLE_GAS, null, null);
 
                 if (transArr != null) {
                     for (int i = 0; i < transArr.length(); i++) {
@@ -562,6 +878,28 @@ public class DBHelper extends SQLiteOpenHelper {
                         if (delAt.isEmpty()) cv.putNull("deleted_at");
                         else cv.put("deleted_at", delAt);
                         db.insert(TABLE_UDHAAR, null, cv);
+                    }
+                }
+
+                if (gasArr != null) {
+                    for (int i = 0; i < gasArr.length(); i++) {
+                        org.json.JSONObject o = gasArr.getJSONObject(i);
+                        ContentValues cv = new ContentValues();
+                        cv.put("entry_type", o.optString("entry_type", "SALE"));
+                        cv.put("kg", o.optDouble("kg", 0));
+                        cv.put("rate_per_kg", o.optDouble("rate_per_kg", 0));
+                        cv.put("total_amount", o.optDouble("total_amount", 0));
+                        cv.put("party_name", o.optString("party_name", ""));
+                        cv.put("party_phone", o.optString("party_phone", ""));
+                        cv.put("paid_amount", o.optDouble("paid_amount", 0));
+                        cv.put("remaining_amount", o.optDouble("remaining_amount", 0));
+                        cv.put("payment_mode", o.optString("payment_mode", "CASH"));
+                        cv.put("date", o.optString("date", getCurrentDateTime()));
+                        cv.put("is_deleted", o.optInt("is_deleted", 0));
+                        String delAt = o.optString("deleted_at", "");
+                        if (delAt.isEmpty()) cv.putNull("deleted_at");
+                        else cv.put("deleted_at", delAt);
+                        db.insert(TABLE_GAS, null, cv);
                     }
                 }
 

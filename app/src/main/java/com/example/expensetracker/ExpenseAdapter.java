@@ -1,6 +1,7 @@
 package com.example.expensetracker;
 
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -9,7 +10,12 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.text.DecimalFormat;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 public class ExpenseAdapter extends RecyclerView.Adapter<ExpenseAdapter.ViewHolder> {
 
@@ -18,14 +24,15 @@ public class ExpenseAdapter extends RecyclerView.Adapter<ExpenseAdapter.ViewHold
         void onItemLongClick(String[] item);
     }
 
-    private final ArrayList<String[]> list;
-    private final OnItemClickListener listener;
-    private final boolean isUdhaarMode;
+    private final ArrayList<String[]> items;
+    private final boolean isUdhaar;
     private final boolean isUrdu;
+    private final OnItemClickListener listener;
+    private final DecimalFormat moneyFormat = new DecimalFormat("#,##0.##");
 
-    public ExpenseAdapter(ArrayList<String[]> list, boolean isUdhaarMode, boolean isUrdu, OnItemClickListener listener) {
-        this.list = list;
-        this.isUdhaarMode = isUdhaarMode;
+    public ExpenseAdapter(ArrayList<String[]> items, boolean isUdhaar, boolean isUrdu, OnItemClickListener listener) {
+        this.items = items != null ? items : new ArrayList<>();
+        this.isUdhaar = isUdhaar;
         this.isUrdu = isUrdu;
         this.listener = listener;
     }
@@ -33,66 +40,122 @@ public class ExpenseAdapter extends RecyclerView.Adapter<ExpenseAdapter.ViewHold
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        View view = LayoutInflater.from(parent.getContext())
-                .inflate(R.layout.item_expense, parent, false);
-        return new ViewHolder(view);
+        View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_row, parent, false);
+        return new ViewHolder(v);
     }
 
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
-        String[] item = list.get(position);
+        String[] row = items.get(position);
 
-        if (isUdhaarMode) {
-            // Udhaar item: [0]=id, [1]=name, [2]=phone, [3]=detail, [4]=total, [5]=paid, [6]=remaining, [7]=date
-            double remaining = Double.parseDouble(item[6]);
-            holder.tvTitle.setText(item[1] + (item[3].isEmpty() ? "" : " (" + item[3] + ")"));
-            String subText = isUrdu
-                    ? "کل: " + item[4] + " | وصول: " + item[5] + " | " + item[7]
-                    : "Total: " + item[4] + " | Paid: " + item[5] + " | " + item[7];
-            holder.tvCategoryDate.setText(subText);
+        if (isUdhaar) {
+            String name = safe(row, 1);
+            String phone = safe(row, 2);
+            String detail = safe(row, 3);
+            double total = parseDouble(safe(row, 4));
+            double paid = parseDouble(safe(row, 5));
+            double remaining = parseDouble(safe(row, 6));
+            String date = safe(row, 7);
+
+            int daysOld = getDaysOld(date);
+            String overdueBadge = (remaining > 0 && daysOld >= 7) ? "  ⏰ " + daysOld + "d" : "";
+
+            holder.tvTitle.setText("🔵 " + name + overdueBadge);
+            holder.tvTitle.setTextColor(Color.parseColor("#1565C0"));
+
+            String sub = (detail.isEmpty() ? "" : detail + " • ")
+                    + (phone.isEmpty() ? "" : phone + " • ")
+                    + date
+                    + (remaining > 0 ? (isUrdu ? " • وصولی کے لیے دبا دیں" : " • Tap for Wasooli") : "");
+            holder.tvSubtitle.setText(sub);
 
             if (remaining > 0) {
-                holder.tvAmount.setText((isUrdu ? "بقایا: Rs " : "Due: Rs ") + item[6]);
+                holder.tvAmount.setText((isUrdu ? "باقی: Rs " : "Baqi: Rs ") + moneyFormat.format(remaining));
                 holder.tvAmount.setTextColor(Color.parseColor("#C62828"));
             } else {
-                holder.tvAmount.setText(isUrdu ? "مکمل ادا ✓" : "Paid ✓");
+                holder.tvAmount.setText(isUrdu ? "✅ کلیئر" : "✅ Paid");
                 holder.tvAmount.setTextColor(Color.parseColor("#2E7D32"));
             }
-        } else {
-            // Transaction item: [0]=id, [1]=title, [2]=amount, [3]=category, [4]=type, [5]=cylinders, [6]=date
-            String cylInfo = (!item[5].equals("0")) ? (" | " + item[5] + (isUrdu ? " سلنڈر" : " cyl")) : "";
-            holder.tvTitle.setText(item[1]);
-            holder.tvCategoryDate.setText(item[3] + cylInfo + " • " + item[6]);
 
-            if ("Income".equalsIgnoreCase(item[4])) {
-                holder.tvAmount.setText("+ Rs " + item[2]);
-                holder.tvAmount.setTextColor(Color.parseColor("#2E7D32"));
-            } else {
-                holder.tvAmount.setText("- Rs " + item[2]);
-                holder.tvAmount.setTextColor(Color.parseColor("#C62828"));
-            }
+            holder.tvExtra.setText((isUrdu ? "کل: Rs " : "Total: Rs ") + moneyFormat.format(total)
+                    + " | " + (isUrdu ? "وصول: Rs " : "Paid: Rs ") + moneyFormat.format(paid));
+        } else {
+            String title = safe(row, 1);
+            double amount = parseDouble(safe(row, 2));
+            String category = safe(row, 3);
+            String type = safe(row, 4);
+            int cylinders = (int) parseDouble(safe(row, 5));
+            String date = safe(row, 6);
+
+            boolean isIncome = "Income".equalsIgnoreCase(type);
+            holder.tvTitle.setText((isIncome ? "🟢 " : "🟠 ") + title);
+            holder.tvTitle.setTextColor(isIncome ? Color.parseColor("#1B5E20") : Color.parseColor("#E65100"));
+
+            String cylText = cylinders > 0 ? ((isUrdu ? " • " + cylinders + " سلنڈر" : " • " + cylinders + " cyl")) : "";
+            holder.tvSubtitle.setText(category + cylText + " • " + date);
+
+            holder.tvAmount.setText((isIncome ? "+ Rs " : "- Rs ") + moneyFormat.format(amount));
+            holder.tvAmount.setTextColor(isIncome ? Color.parseColor("#2E7D32") : Color.parseColor("#C62828"));
+
+            holder.tvExtra.setText(isIncome
+                    ? (isUrdu ? "فروخت (SALE)" : "SALE")
+                    : (isUrdu ? "خرید (BUY)" : "BUY"));
         }
 
-        holder.itemView.setOnClickListener(v -> listener.onItemClick(item));
+        holder.tvAmount.setTypeface(holder.tvAmount.getTypeface(), Typeface.BOLD);
+
+        holder.itemView.setOnClickListener(v -> {
+            if (listener != null) listener.onItemClick(row);
+        });
         holder.itemView.setOnLongClickListener(v -> {
-            listener.onItemLongClick(item);
-            return true;
+            if (listener != null) {
+                listener.onItemLongClick(row);
+                return true;
+            }
+            return false;
         });
     }
 
     @Override
     public int getItemCount() {
-        return list.size();
+        return items.size();
     }
 
-    public static class ViewHolder extends RecyclerView.ViewHolder {
-        TextView tvTitle, tvCategoryDate, tvAmount;
+    private String safe(String[] arr, int idx) {
+        if (arr == null || idx < 0 || idx >= arr.length || arr[idx] == null) return "";
+        return arr[idx].trim();
+    }
 
-        public ViewHolder(@NonNull View itemView) {
+    private double parseDouble(String s) {
+        try {
+            return Double.parseDouble(s.replace(",", "").trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private int getDaysOld(String dateStr) {
+        if (dateStr.isEmpty()) return 0;
+        try {
+            String part = dateStr.length() >= 10 ? dateStr.substring(0, 10) : dateStr;
+            SimpleDateFormat sdf = new SimpleDateFormat("dd-MM-yyyy", Locale.getDefault());
+            Date d = sdf.parse(part);
+            if (d == null) return 0;
+            return (int) TimeUnit.MILLISECONDS.toDays(Math.max(0, System.currentTimeMillis() - d.getTime()));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    static class ViewHolder extends RecyclerView.ViewHolder {
+        TextView tvTitle, tvSubtitle, tvAmount, tvExtra;
+
+        ViewHolder(@NonNull View itemView) {
             super(itemView);
             tvTitle = itemView.findViewById(R.id.tvTitle);
-            tvCategoryDate = itemView.findViewById(R.id.tvCategoryDate);
+            tvSubtitle = itemView.findViewById(R.id.tvSubtitle);
             tvAmount = itemView.findViewById(R.id.tvAmount);
+            tvExtra = itemView.findViewById(R.id.tvExtra);
         }
     }
 }
